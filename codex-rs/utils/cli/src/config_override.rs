@@ -12,24 +12,31 @@ use clap::Parser;
 use serde::de::Error as SerdeError;
 use toml::Value;
 
+const CONFIG_OVERRIDE_HELP: &str = "Override a configuration value loaded from config.toml";
+
+const CONFIG_OVERRIDE_LONG_HELP: &str = concat!(
+    "Override a configuration value that would otherwise be loaded from ",
+    "`~/.codex/config.toml`.\n",
+    "Use a dotted path (`foo.bar.baz`) to override nested values. The `value` ",
+    "portion is parsed as TOML. If it fails to parse as TOML, the raw string ",
+    "is used as a literal.\n\n",
+    "Examples:\n",
+    "  - `-c model=\"o3\"`\n",
+    "  - `-c 'sandbox_permissions=[\"disk-full-read-access\"]'`\n",
+    "  - `-c shell_environment_policy.inherit=all`",
+);
+
 /// CLI option that captures arbitrary configuration overrides specified as
 /// `-c key=value`. It intentionally keeps both halves **unparsed** so that the
 /// calling code can decide how to interpret the right-hand side.
 #[derive(Parser, Debug, Default, Clone)]
 pub struct CliConfigOverrides {
-    /// Override a configuration value that would otherwise be loaded from
-    /// `~/.codex/config.toml`. Use a dotted path (`foo.bar.baz`) to override
-    /// nested values. The `value` portion is parsed as TOML. If it fails to
-    /// parse as TOML, the raw string is used as a literal.
-    ///
-    /// Examples:
-    ///   - `-c model="o3"`
-    ///   - `-c 'sandbox_permissions=["disk-full-read-access"]'`
-    ///   - `-c shell_environment_policy.inherit=all`
     #[arg(
         short = 'c',
         long = "config",
         value_name = "key=value",
+        help = CONFIG_OVERRIDE_HELP,
+        long_help = CONFIG_OVERRIDE_LONG_HELP,
         action = ArgAction::Append,
         global = true,
     )]
@@ -159,6 +166,7 @@ fn parse_toml_value(raw: &str) -> Result<Value, toml::de::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn parses_basic_scalar() {
@@ -221,5 +229,21 @@ mod tests {
         let tbl = v.as_table().expect("table");
         assert_eq!(tbl.get("a").unwrap().as_integer(), Some(1));
         assert_eq!(tbl.get("b").unwrap().as_integer(), Some(2));
+    }
+
+    #[derive(Parser)]
+    struct HelpCli {
+        #[clap(flatten)]
+        config_overrides: CliConfigOverrides,
+    }
+
+    #[test]
+    fn config_override_help_keeps_examples_on_separate_lines() {
+        let help = HelpCli::command().render_long_help().to_string();
+
+        assert!(help.contains("Examples:\n  - `-c model=\"o3\"`\n"));
+        assert!(help.contains("  - `-c 'sandbox_permissions=[\"disk-full-read-access\"]'`\n"));
+        assert!(help.contains("  - `-c shell_environment_policy.inherit=all`"));
+        assert!(!help.contains("Examples: - `-c"));
     }
 }
